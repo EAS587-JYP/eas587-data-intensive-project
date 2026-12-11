@@ -5,7 +5,7 @@ Team JYP: Jake, Yokibha, and Prasansha
 
 What keeps a news story in the headlines? We used five months of GDELT news records to study how coverage builds, fades, and sometimes returns. Throughout this project, *attention* means the volume of news coverage observed in GDELT. Audience size and readership are outside the scope of the data.
 
-[Final presentation](Slide/GDELT_Final_Presentation.pdf) · [Reports](report/) · [Dashboard figures](dashboard/phase3/) · [Databricks dashboard definition](databricks/gdelt_pipeline/08_dashboard/gdelt_attention.lvdash.json)
+[Final presentation](Slide/GDELT_Final_Presentation.pdf) · [Final report](report/final_report.pdf) · [Dashboard figures](dashboard/phase3/) · [Databricks dashboard definition](databricks/gdelt_pipeline/08_dashboard/gdelt_attention.lvdash.json)
 
 ## Research questions and findings
 
