@@ -1,148 +1,58 @@
 # The Attention Span of the World
-Semester project for EAS 587: Data Intensive Computing
 
-## Project Overview 
+**EAS 587 · Data Intensive Computing · Fall 2026**  
+Team JYP: Jake, Yokibha, and Prasansha
 
-This project studies how global media attention changes following major real-world events.
-We use GDELT 2.0 to examine how news coverage rises, reaches a pick and declines over time.
+What keeps a news story in the headlines? We used five months of GDELT news records to study how coverage builds, fades, and sometimes returns. Throughout this project, *attention* means the volume of news coverage observed in GDELT. Audience size and readership are outside the scope of the data.
 
-We initally focus on:
-- Technology announcements
-- Scientific discoveries
-- Corporate events
-- Politics differ
+[Final presentation](Slide/GDELT_Final_Presentation.pdf) · [Reports](report/) · [Dashboard figures](dashboard/phase3/) · [Databricks dashboard definition](databricks/gdelt_pipeline/08_dashboard/gdelt_attention.lvdash.json)
 
-## Research Question
+## Research questions and findings
 
-**How do the attention lifespans of technology announcements, scientific discoveries, corporate events, and politics differ in global news coverage?**
+| Research question | How we investigated it | What we found |
+|---|---|---|
+| Can the first three hours of coverage predict whether reporting will continue? | Model A uses LightGBM to predict whether an eligible story receives at least three articles in hours 6–11 of the same UTC day. | The dashboard reports a precision–recall AUC of **0.553**, compared with **0.244** for a rule based on early article count. Among the 5% of stories ranked highest by the model, **74%** met the continued-coverage threshold. |
+| Which crises lose coverage sooner than their severity would suggest? | Model B uses a penalized Cox proportional hazards model to estimate time until coverage stays below 10% of its running peak for at least two days. | A concordance index near **0.61** indicates modest ability to rank episodes by time to fade. We flag episodes where coverage faded earlier than the model’s expected median. These are candidates for closer review. |
+| When a topic returns, are outlets following the original event? | We compare the text of articles in the later wave with articles from the first wave of the same topic thread. | **29.0%** of US episodes had a renewed peak, and **13.8%** had a text-matched return to the same story. Elsewhere, the rates were **25.3%** and **12.0%**. Among matched returns, the median interval between peaks was **11 days** in both groups. |
 
-# Supporting questions include:
-* How concentrated is media coverage across events?
-* How quickly do recorded mentions appear after event registration?
-* How does source diversity relate to mention volume?
-* How can we identify sustained coverage and renewed attention over time?
+## Data and scope
 
-## Datasets 
+Phase 3 covers **June 15 through November 14, 2026**, inclusive. Each 15-minute interval contributed three GDELT 2.0 archives. The **44,064 ZIP files** contained **70,824,589 records** and occupied **65.8 GB compressed**.
 
-Primary data set is **GDELT 2.0**.
+| Source | Role in the analysis |
+|---|---|
+| GDELT Events | Describes coded actions, actors, and locations. |
+| GDELT Mentions | Connects event records to individual news articles. |
+| GDELT Global Knowledge Graph (GKG) | Provides document-level themes, tone, and other context. |
+| World Bank and Reporters Without Borders (RSF) | Add country-level indicators for the analysis of crisis coverage and renewed attention. |
 
-Core data: 
-- **Global Knowledge Graph(GKG)** additional themes and contextual information when useful
+A **story** groups articles about one occurrence. A **thread** follows a topic across several days and may contain multiple occurrences. This distinction lets us ask whether a later peak represents follow-up reporting on the original event.
 
-Supporting data:
-- **Events** information about detected real-world events
-- **Mentions** records of media mentions associated with events
+The full raw archives and processed Delta tables are stored in Databricks. The files in [data/samples/](data/samples/) are samples from Phase 2. The Phase 3 historical download and validation notebooks are in the Bronze ingest section below.
 
-## Data Collection
+## Phase 3 implementation
 
-Our Phase 2 dataset covers September 17, 2026, through October 18, 2026 (exclusive), representing 31 days of data.
+| Stage | What it produces |
+|---|---|
+| [01 · Bronze ingest](databricks/gdelt_pipeline/01_bronze_ingest/) | Historical download and validation notebooks, pipeline configuration, Bronze tables, and the backfill driver. |
+| [02 · Silver cleaning](databricks/gdelt_pipeline/02_silver_clean/) | Cleaned Events, Mentions, and GKG records, article-to-story links, refined story groups, and data-quality checks. |
+| [03 · Gold tables](databricks/gdelt_pipeline/03_gold_build/) | Hourly story coverage, multi-day topic threads, and early features for prediction. |
+| [04 · Secondary data](databricks/gdelt_pipeline/04_secondary_data/) | Country-level indicators and summaries that connect country context to coverage outcomes. |
+| [05 · Modeling](databricks/gdelt_pipeline/05_modeling/) | A LightGBM classifier for sustained reporting and a Cox model for crisis fade time, evaluated across weekly test periods. |
+| [06 · AI queries](databricks/gdelt_pipeline/06_ai_query/) | Text-similarity calibration and a sample audit of whether articles grouped into a story describe the same occurrence. |
+| [07 · Use cases](databricks/gdelt_pipeline/07_use_cases/) | Summary tables for investigating sustained attention, early-fading crises, and same-story comebacks. |
+| [08 · Dashboard and findings](databricks/gdelt_pipeline/08_dashboard/) | The five-page Databricks dashboard definition and the notebook used to export findings. |
 
-Dataset	    Records
-Events	    5,033,644
-Mentions	12,373,559
-GKG	        8,331,004
-Total	    25,738,207
+## Reproduce the analysis in Databricks
 
-We exported selected columns from GDELT's BigQuery tables to Google Drive.
-The initial collection contained 23 CSV files. After identifying and excluding two duplicate file copies, we processed 21 files.
-Raw data is excluded from GitHub because of its size.
+1. **Import the notebooks.** Put the two historical download and validation notebooks from `01_bronze_ingest/data_crawling/` in `Shared/gdelt_data`. Import the 19 pipeline notebooks from the eight repository sections into one workspace folder, `Shared/gdelt_pipeline`, using their original notebook names. This allows relative references such as `%run ./00_config` to resolve.
+2. **Prepare the inputs.** Run `02_historical_raw_download` and `03_historical_raw_validation` for the project period. Verify the archives and daily checkpoints. Review the catalog, schemas, and Volume paths in `00_config`. Prepare the three World Bank archives and the RSF CSV for `14_secondary_data`.
+3. **Run the backfill.** Run `10_run_backfill` on Databricks Serverless with `start_date=2026-06-15`, `end_date=2026-11-14`, `force_rerun=false`, `run_gold=true`, and `run_models=true`. The driver processes Bronze and Silver in calendar-month chunks before building the quality report, Gold tables, models, and summaries.
+4. **Refresh the country-context model and audits.** On the first run, the driver calls `09_model_forgotten` before `14_secondary_data` creates country context. After 14 finishes, rerun 09 to fit the context variant, then rerun 14 to refresh its episode summaries. Run notebooks 11–13 after their inputs exist to calibrate text matching, check assumptions, and audit story groups.
+5. **Open the results.** Refresh `15_answers_dashboard` after the final model and audit outputs are available. Import `gdelt_attention.lvdash.json` into Databricks and select a SQL warehouse with access to the project tables. The five dashboard pages cover data quality, attention patterns, sustained coverage, forgotten crises, and comebacks. Run `16_export_findings` to export findings.
 
-## Data Pipeline
-Our Phase 2 processing workflow is:
-GDELT 2.0 / BigQuery
--> Export selected data to Google Drive
--> Inspect CSV files and verify coverage
--> Create Bronze Delta tables
--> Transform and validate data using PySpark
--> Create Silver Delta tables
--> Run data quality checks
--> Perform exploratory data analysis
--> Calculate initial media attention statistics
+## Earlier phases
 
-The main processing environment is Databricks Free Edition, using PySpark and Delta Lake.
+Phase 2 used a 31-day BigQuery extract covering September 17 through October 17, 2026. After excluding two duplicate CSV copies, we processed 21 files containing **25,738,207 records**. Among event IDs represented in Mentions, **76.47%** appeared in a single mention row. This finding motivated the longer observation window and article-to-story grouping used in Phase 3.
 
-We also used DuckDB and compressed Parquet files for preliminary exploration.
-
-## Bronze Layer
-Preserves the exported source data and adds provenance information.
-
-## Silver Layer
-Creates typed and validated fields, parses timestamps, and adds data quality flags while preserving all original records.
-
-## Validation
-Checks row counts, missing values, duplicate indicators, temporal coverage, and relationships between datasets.
-No records were removed during the Bronze-to-Silver transformation.
-
-## Exploratory Data Analysis
-Our Phase 2 analysis covers:
-
-# Events
-* Event categories and CAMEO classifications
-* Tone distributions
-* Missing values and data quality
-# Mentions
-* Mention counts per event
-* Coverage concentration
-* Registration-to-mention lag
-* Source diversity and observed coverage spans
-# GKG
-* Document volume over time
-* Tone distributions
-* Theme frequencies and document characteristics
-# Initial Findings
-* Approximately 76.47% of event IDs represented in Mentions appear in exactly one exported Mention row.
-* The top 1% of represented event IDs account for approximately 29.38% of exported Mention rows.
-* The median nonnegative registration-to-mention lag is 0.75 hours.
-* GKG provides additional thematic and tone information for future cross-table analysis.
-Registration-to-mention lag should not be interpreted as the actual lifespan of a news story.
-
-## Phase 3 Plans
-In Phase 3, we plan to:
-* Build event-level media attention timelines.
-* Measure observed coverage duration, peaks, decay, and renewed attention.
-* Compare attention patterns across event categories.
-* Investigate relationships among attention, tone, themes, and source diversity.
-* Extend the observation period to better capture delayed returns and long-term coverage.
-
-## Data Access
-- Full raw datasets and processed Delta tables are not stored in this repository.
-
-## Follow the instruction to download the data in data/raw/download_instructions.md 
-
-## Repository Structure
-
-```text
-eas587-data-intensive-project/
-│
-├── README.md
-├── requirements.txt
-├── research_plan.md
-├── phase2_report.md
-|
-├── colab notebooks/
-|   ├── GDELT_Events_Preliminary_LocalParquet.ipynb
-|   ├── GDELT_GKG_Preliminary_LocalParquet.ipynb
-|   └── GDELT_Mentions_Preliminary_LocalParquet.ipynb
-|
-├── graph
-│
-├── data/
-│   ├── samples/
-|   |   ├── events/
-|   |   ├── gkg/
-|   |   └── mentions/
-│   └── raw/
-|       └── download_instructions.md
-|
-├── slide/
-|   ├──Phase 1 slide.pdf
-|
-├── .venv/ 
-│
-└── src/
-    ├── data_access.py
-    ├── data_cleaning.py
-    ├── data_validation.py
-    ├── pipeline.py
-
-# pip install -r requirements.txt
+[Research plan](research_plan.md) · [Phase 2 report](report/phase2_report.md) · [Phase 2 figures](dashboard/phase2/) · [Preliminary notebooks](colab%20notebooks/) · [Phase 2 processing code](src/)
